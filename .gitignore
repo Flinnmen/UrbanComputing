@@ -170,6 +170,7 @@ tests/*.pkl
 !/scratch/**/
 !/scratch/**/*.log
 !/scratch/**/evaluation/**
+!/scratch/**/figures/**
 !/scratch/**/model_final.pth
 # inactive files
 /storage
