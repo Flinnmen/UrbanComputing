@@ -36,7 +36,8 @@ class HiMSNet(nn.Module):
         dropout=0.1,
         attn_agg=True,
         tf_glb=False,
-        rnn_type="bilstm", # Mention lstm type here you want to use eg. "lstm", "gru", "bilstm"
+        rnn_type="lstm", # Mention lstm type here you want to use eg. "lstm", "gru", "bilstm"
+        pooling="mean",    # read-out over the RNN outputs: "last" (paper default) or "mean"
         metadata=None,
     ):
         super().__init__()
@@ -45,6 +46,9 @@ class HiMSNet(nn.Module):
         if self.rnn_type not in ("lstm", "gru", "bilstm"):
             raise ValueError(f"rnn_type must be 'lstm', 'gru' or 'bilstm', got '{rnn_type}'")
         self.bidirectional = self.rnn_type == "bilstm"
+        self.pooling = pooling.lower()
+        if self.pooling not in ("last", "mean"):
+            raise ValueError(f"pooling must be 'last' or 'mean', got '{pooling}'")
         
         self.simple_fillna = simple_fillna
         self.adjacency_hop = adjacency_hop
@@ -339,7 +343,10 @@ class HiMSNet(nn.Module):
 
     def _encode_sequence(self, rnn: nn.Module, x: torch.Tensor) -> torch.Tensor:
         """x: (B, T, C) -> (B, C) summary vector of the sequence."""
-        _, h = rnn(x)
+        out, h = rnn(x)            # out: (B, T, C), contains the last layer's hidden state at every step
+        if self.pooling == "mean":
+            # mean over all time steps; for bilstm each step is [fwd_t; bwd_t], already size C
+            return out.mean(dim=1)
         if isinstance(h, tuple):   # LSTM returns (h_n, c_n)
             h = h[0]
         if self.bidirectional:
