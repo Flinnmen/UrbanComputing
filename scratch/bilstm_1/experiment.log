@@ -381,3 +381,290 @@ train:
 [12/05 22:12:41 default]: Save MAE by demand scale plot to scratch/bilstm_1/evaluation/MAE_by_demand_scale_pred_speed.pdf
 [12/05 22:12:41 default]: Save MAE by demand scale plot to scratch/bilstm_1/evaluation/MAE_by_demand_scale_pred_speed_regional.pdf
 [12/05 22:12:41 default]: Plotting predictions for sections of interest and regional predictions, check the plots in scratch/bilstm_1/evaluation/predictions
+[12/07 14:19:40 default]: Command Line Arguments: Namespace(config_file='config/himsnet/HiMSNet.py', eval_only=False, resume=False, opts=['train.output_dir=scratch/bilstm_1'])
+[12/07 14:19:40 default]: Config saved to scratch/bilstm_1/config.yaml
+[12/07 14:19:40 default]: Start experiment with the following configurations: 
+ dataloader:
+  test:
+    _target_: torch.utils.data.DataLoader
+    batch_size: 8
+    collate_fn: null
+    dataset:
+      _target_: skytraffic.data.datasets.SimBarcaMSMT
+      input_window: 30
+      pred_window: 30
+      sample_per_session: 20
+      split: test
+      step_size: 3
+    shuffle: false
+  train:
+    _target_: torch.utils.data.DataLoader
+    batch_size: 8
+    collate_fn: null
+    dataset:
+      _target_: skytraffic.data.datasets.SimBarcaMSMT
+      input_window: 30
+      pred_window: 30
+      sample_per_session: 20
+      split: train
+      step_size: 3
+    shuffle: true
+dataset:
+  test:
+    _target_: skytraffic.data.datasets.SimBarcaMSMT
+    input_window: 30
+    pred_window: 30
+    sample_per_session: 20
+    split: test
+    step_size: 3
+  train:
+    _target_: skytraffic.data.datasets.SimBarcaMSMT
+    input_window: 30
+    pred_window: 30
+    sample_per_session: 20
+    split: train
+    step_size: 3
+evaluator:
+  _target_: skytraffic.evaluation.SimBarcaEvaluator
+  ignore_value: .nan
+  mape_threshold: 1.0
+  save_dir: ${train.output_dir}/evaluation
+model:
+  _target_: skytraffic.models.HiMSNet
+  adjacency_hop: 5
+  attn_agg: true
+  d_model: 64
+  global_downsample_factor: 1
+  layernorm: true
+  metadata: null
+  normalize_input: true
+  scale_output: true
+  simple_fillna: false
+  use_drone: true
+  use_global: true
+  use_ld: true
+optimizer:
+  _target_: torch.optim.Adam
+  betas:
+  - 0.9
+  - 0.999
+  lr: 0.001
+  params: null
+  weight_decay: 0.0001
+scheduler:
+  _target_: torch.optim.lr_scheduler.LambdaLR
+  lr_lambda:
+    _target_: skytraffic.solver.WarmupMultiStepScaler
+    end: 20
+    gamma: 0.1
+    milestones:
+    - 0.7
+    - 0.85
+    start: 0
+    warmup: 2.0
+  optimizer: null
+train:
+  best_metric: null
+  checkpoint: ''
+  device: cuda
+  eval_period: 1
+  eval_train: false
+  grad_clip: 3.0
+  max_epoch: 20
+  output_dir: scratch/bilstm_1
+  save_period: 5
+  test_best_ckpt: false
+
+[12/07 14:19:40 default]: Loading 75 sample files for train split in parallel
+[12/07 14:19:44 default]: Loaded metadata from datasets/simbarca/metadata/simbarcamsmt.pkl, containing dict_keys(['adjacency', 'edge_index', 'cluster_id', 'grid_id', 'mean_and_std', 'input_seqs', 'output_seqs'])
+[12/07 14:19:44 default]: Loading 26 sample files for test split in parallel
+[12/07 14:19:45 default]: Loaded metadata from datasets/simbarca/metadata/simbarcamsmt.pkl, containing dict_keys(['adjacency', 'edge_index', 'cluster_id', 'grid_id', 'mean_and_std', 'input_seqs', 'output_seqs'])
+[12/07 14:19:46 default]: Number of edges in the graph: torch.Size([2, 100757])
+[12/07 14:19:46 default]: Checkpoint does not exist, train from scratch instead. Given Path: None
+[12/07 14:19:46 default]: start training...
+[12/07 14:19:46 default]: The model structure 
+ HiMSNet(
+  (spatial_encoding): LearnedPositionalEncoding(
+    d_model=64, max_len=1570, init_method='rand'
+    (dropout): Dropout(p=0.1, inplace=False)
+  )
+  (drone_embedding): ValueEmbedding(d_model=64)
+  (temporal_encoding_drone): LearnedPositionalEncoding(
+    d_model=64, max_len=500, init_method='rand'
+    (dropout): Dropout(p=0.1, inplace=False)
+  )
+  (drone_t_patching_1): Conv1d(64, 64, kernel_size=(3,), stride=(3,))
+  (drone_t_patching_2): Conv1d(64, 64, kernel_size=(3,), stride=(3,))
+  (drone_temporal): LSTM(64, 64, num_layers=3, batch_first=True, bidirectional=True)
+  (drone_rnn_proj): Linear(in_features=128, out_features=64, bias=True)
+  (drone_norm): LayerNorm((64,), eps=1e-05, elementwise_affine=True)
+  (ld_embedding): ValueEmbedding(d_model=64)
+  (temporal_encoding_ld): LearnedPositionalEncoding(
+    d_model=64, max_len=500, init_method='rand'
+    (dropout): Dropout(p=0.1, inplace=False)
+  )
+  (ld_temporal): LSTM(64, 64, num_layers=3, batch_first=True, bidirectional=True)
+  (ld_rnn_proj): Linear(in_features=128, out_features=64, bias=True)
+  (ld_norm): LayerNorm((64,), eps=1e-05, elementwise_affine=True)
+  (channel_down_sample): LazyLinear(in_features=0, out_features=64, bias=True)
+  (dropout_glb): Dropout(p=0.1, inplace=False)
+  (relu): ReLU()
+  (gcn_1): GCNConv(64, 64)
+  (gcn_2): GCNConv(64, 64)
+  (gcn_3): GCNConv(64, 64)
+  (global_norm1): LayerNorm((64,), eps=1e-05, elementwise_affine=True)
+  (global_norm2): LayerNorm((64,), eps=1e-05, elementwise_affine=True)
+  (channel_up_sample): Linear(in_features=64, out_features=64, bias=True)
+  (feature_aggregator): MultiHeadAttention(
+    (w_qs): Linear(in_features=192, out_features=192, bias=False)
+    (w_ks): Linear(in_features=192, out_features=192, bias=False)
+    (w_vs): Linear(in_features=192, out_features=192, bias=False)
+    (fc): Linear(in_features=192, out_features=192, bias=False)
+    (attention): ScaledDotProductAttention(
+      (dropout): Dropout(p=0.1, inplace=False)
+    )
+    (dropout): Dropout(p=0.1, inplace=False)
+    (layer_norm): LayerNorm((192,), eps=1e-06, elementwise_affine=True)
+  )
+  (prediction): MLP(
+    (layers): ModuleList()
+    (dropout): Dropout(p=0.1, inplace=False)
+    (linear1): Linear(in_features=192, out_features=128, bias=True)
+    (norm1): LayerNorm((128,), eps=1e-05, elementwise_affine=True)
+    (linear2): Linear(in_features=128, out_features=10, bias=True)
+  )
+  (prediction_regional): MLP(
+    (layers): ModuleList()
+    (dropout): Dropout(p=0.1, inplace=False)
+    (linear1): Linear(in_features=192, out_features=128, bias=True)
+    (norm1): LayerNorm((128,), eps=1e-05, elementwise_affine=True)
+    (linear2): Linear(in_features=128, out_features=10, bias=True)
+  )
+  (loss): GeneralizedProbRegLoss(aleatoric=False, exponent=1, alpha=1.0, ignore_value=nan)
+)
+[12/07 14:20:33 default]: Evaluation Metrics (test): pred_speed_mae: 1.2555  pred_speed_mape: 0.2997  pred_speed_rmse: 1.9073  pred_speed_regional_mae: 0.4067  pred_speed_regional_mape: 0.1380  pred_speed_regional_rmse: 0.5888
+[12/07 14:20:33 default]: Epoch: 000, Training Time: 41.6843 secs Inference Time: 5.5227 secs
+[12/07 14:20:33 default]: Training Losses: loss 1.7559  loss_regional 0.6883
+[12/07 14:21:16 default]: Evaluation Metrics (test): pred_speed_mae: 1.1505  pred_speed_mape: 0.2548  pred_speed_rmse: 1.8461  pred_speed_regional_mae: 0.3281  pred_speed_regional_mape: 0.1074  pred_speed_regional_rmse: 0.4867
+[12/07 14:21:16 default]: Epoch: 001, Training Time: 37.5142 secs Inference Time: 5.5020 secs
+[12/07 14:21:16 default]: Training Losses: loss 1.2653  loss_regional 0.3735
+[12/07 14:21:59 default]: Evaluation Metrics (test): pred_speed_mae: 1.1461  pred_speed_mape: 0.2689  pred_speed_rmse: 1.8696  pred_speed_regional_mae: 0.3127  pred_speed_regional_mape: 0.1052  pred_speed_regional_rmse: 0.4829
+[12/07 14:21:59 default]: Epoch: 002, Training Time: 37.3421 secs Inference Time: 5.4838 secs
+[12/07 14:21:59 default]: Training Losses: loss 1.1698  loss_regional 0.3037
+[12/07 14:22:42 default]: Evaluation Metrics (test): pred_speed_mae: 1.0852  pred_speed_mape: 0.2407  pred_speed_rmse: 1.7739  pred_speed_regional_mae: 0.3063  pred_speed_regional_mape: 0.1032  pred_speed_regional_rmse: 0.4653
+[12/07 14:22:42 default]: Epoch: 003, Training Time: 37.3032 secs Inference Time: 5.4915 secs
+[12/07 14:22:42 default]: Training Losses: loss 1.1262  loss_regional 0.2733
+[12/07 14:23:25 default]: Evaluation Metrics (test): pred_speed_mae: 1.0678  pred_speed_mape: 0.2453  pred_speed_rmse: 1.7459  pred_speed_regional_mae: 0.2692  pred_speed_regional_mape: 0.0912  pred_speed_regional_rmse: 0.4245
+[12/07 14:23:25 default]: Epoch: 004, Training Time: 37.6510 secs Inference Time: 5.6225 secs
+[12/07 14:23:25 default]: Training Losses: loss 1.1075  loss_regional 0.2617
+[12/07 14:24:09 default]: Evaluation Metrics (test): pred_speed_mae: 1.0725  pred_speed_mape: 0.2511  pred_speed_rmse: 1.7772  pred_speed_regional_mae: 0.2643  pred_speed_regional_mape: 0.0905  pred_speed_regional_rmse: 0.4223
+[12/07 14:24:09 default]: Epoch: 005, Training Time: 38.0233 secs Inference Time: 5.6091 secs
+[12/07 14:24:09 default]: Training Losses: loss 1.0944  loss_regional 0.2528
+[12/07 14:24:09 default]: Epoch: 005, Checkpoint saved to scratch/bilstm_1/himsnet_epoch_5.pth
+[12/07 14:24:52 default]: Evaluation Metrics (test): pred_speed_mae: 1.0637  pred_speed_mape: 0.2509  pred_speed_rmse: 1.7417  pred_speed_regional_mae: 0.2876  pred_speed_regional_mape: 0.0966  pred_speed_regional_rmse: 0.4367
+[12/07 14:24:52 default]: Epoch: 006, Training Time: 38.1088 secs Inference Time: 5.6872 secs
+[12/07 14:24:52 default]: Training Losses: loss 1.0883  loss_regional 0.2378
+[12/07 14:25:36 default]: Evaluation Metrics (test): pred_speed_mae: 1.0715  pred_speed_mape: 0.2539  pred_speed_rmse: 1.7535  pred_speed_regional_mae: 0.2584  pred_speed_regional_mape: 0.0866  pred_speed_regional_rmse: 0.4007
+[12/07 14:25:36 default]: Epoch: 007, Training Time: 38.3606 secs Inference Time: 5.6536 secs
+[12/07 14:25:36 default]: Training Losses: loss 1.0837  loss_regional 0.2386
+[12/07 14:26:21 default]: Evaluation Metrics (test): pred_speed_mae: 1.0602  pred_speed_mape: 0.2416  pred_speed_rmse: 1.7467  pred_speed_regional_mae: 0.2590  pred_speed_regional_mape: 0.0876  pred_speed_regional_rmse: 0.3978
+[12/07 14:26:21 default]: Epoch: 008, Training Time: 38.8875 secs Inference Time: 5.6524 secs
+[12/07 14:26:21 default]: Training Losses: loss 1.0760  loss_regional 0.2265
+[12/07 14:27:05 default]: Evaluation Metrics (test): pred_speed_mae: 1.0535  pred_speed_mape: 0.2475  pred_speed_rmse: 1.7557  pred_speed_regional_mae: 0.2442  pred_speed_regional_mape: 0.0809  pred_speed_regional_rmse: 0.3753
+[12/07 14:27:05 default]: Epoch: 009, Training Time: 38.2607 secs Inference Time: 5.5563 secs
+[12/07 14:27:05 default]: Training Losses: loss 1.0731  loss_regional 0.2220
+[12/07 14:27:48 default]: Evaluation Metrics (test): pred_speed_mae: 1.0485  pred_speed_mape: 0.2399  pred_speed_rmse: 1.7357  pred_speed_regional_mae: 0.2676  pred_speed_regional_mape: 0.0850  pred_speed_regional_rmse: 0.3774
+[12/07 14:27:48 default]: Epoch: 010, Training Time: 37.8853 secs Inference Time: 5.5934 secs
+[12/07 14:27:48 default]: Training Losses: loss 1.0678  loss_regional 0.2175
+[12/07 14:27:48 default]: Epoch: 010, Checkpoint saved to scratch/bilstm_1/himsnet_epoch_10.pth
+[12/07 14:28:32 default]: Evaluation Metrics (test): pred_speed_mae: 1.0560  pred_speed_mape: 0.2492  pred_speed_rmse: 1.7756  pred_speed_regional_mae: 0.2628  pred_speed_regional_mape: 0.0912  pred_speed_regional_rmse: 0.4125
+[12/07 14:28:32 default]: Epoch: 011, Training Time: 38.0221 secs Inference Time: 5.7409 secs
+[12/07 14:28:32 default]: Training Losses: loss 1.0680  loss_regional 0.2148
+[12/07 14:29:16 default]: Evaluation Metrics (test): pred_speed_mae: 1.0511  pred_speed_mape: 0.2459  pred_speed_rmse: 1.7307  pred_speed_regional_mae: 0.2683  pred_speed_regional_mape: 0.0895  pred_speed_regional_rmse: 0.4180
+[12/07 14:29:16 default]: Epoch: 012, Training Time: 38.4121 secs Inference Time: 5.6223 secs
+[12/07 14:29:16 default]: Training Losses: loss 1.0648  loss_regional 0.2157
+[12/07 14:30:00 default]: Evaluation Metrics (test): pred_speed_mae: 1.0401  pred_speed_mape: 0.2364  pred_speed_rmse: 1.7267  pred_speed_regional_mae: 0.2472  pred_speed_regional_mape: 0.0839  pred_speed_regional_rmse: 0.3790
+[12/07 14:30:00 default]: Epoch: 013, Training Time: 38.3137 secs Inference Time: 5.6431 secs
+[12/07 14:30:00 default]: Training Losses: loss 1.0613  loss_regional 0.2092
+[12/07 14:30:45 default]: Evaluation Metrics (test): pred_speed_mae: 1.0311  pred_speed_mape: 0.2358  pred_speed_rmse: 1.7259  pred_speed_regional_mae: 0.2283  pred_speed_regional_mape: 0.0762  pred_speed_regional_rmse: 0.3518
+[12/07 14:30:45 default]: Epoch: 014, Training Time: 39.2431 secs Inference Time: 6.0259 secs
+[12/07 14:30:45 default]: Training Losses: loss 1.0455  loss_regional 0.1853
+[12/07 14:31:32 default]: Evaluation Metrics (test): pred_speed_mae: 1.0320  pred_speed_mape: 0.2356  pred_speed_rmse: 1.7258  pred_speed_regional_mae: 0.2357  pred_speed_regional_mape: 0.0780  pred_speed_regional_rmse: 0.3554
+[12/07 14:31:32 default]: Epoch: 015, Training Time: 40.3084 secs Inference Time: 5.8934 secs
+[12/07 14:31:32 default]: Training Losses: loss 1.0436  loss_regional 0.1821
+[12/07 14:31:32 default]: Epoch: 015, Checkpoint saved to scratch/bilstm_1/himsnet_epoch_15.pth
+[12/07 14:32:18 default]: Evaluation Metrics (test): pred_speed_mae: 1.0296  pred_speed_mape: 0.2344  pred_speed_rmse: 1.7204  pred_speed_regional_mae: 0.2270  pred_speed_regional_mape: 0.0752  pred_speed_regional_rmse: 0.3474
+[12/07 14:32:18 default]: Epoch: 016, Training Time: 40.2760 secs Inference Time: 5.9369 secs
+[12/07 14:32:18 default]: Training Losses: loss 1.0425  loss_regional 0.1828
+[12/07 14:33:04 default]: Evaluation Metrics (test): pred_speed_mae: 1.0284  pred_speed_mape: 0.2358  pred_speed_rmse: 1.7234  pred_speed_regional_mae: 0.2281  pred_speed_regional_mape: 0.0762  pred_speed_regional_rmse: 0.3520
+[12/07 14:33:04 default]: Epoch: 017, Training Time: 39.9006 secs Inference Time: 5.8549 secs
+[12/07 14:33:04 default]: Training Losses: loss 1.0415  loss_regional 0.1796
+[12/07 14:33:50 default]: Evaluation Metrics (test): pred_speed_mae: 1.0279  pred_speed_mape: 0.2362  pred_speed_rmse: 1.7215  pred_speed_regional_mae: 0.2268  pred_speed_regional_mape: 0.0759  pred_speed_regional_rmse: 0.3529
+[12/07 14:33:50 default]: Epoch: 018, Training Time: 40.1241 secs Inference Time: 6.1531 secs
+[12/07 14:33:50 default]: Training Losses: loss 1.0411  loss_regional 0.1792
+[12/07 14:34:37 default]: Evaluation Metrics (test): pred_speed_mae: 1.0279  pred_speed_mape: 0.2364  pred_speed_rmse: 1.7214  pred_speed_regional_mae: 0.2273  pred_speed_regional_mape: 0.0762  pred_speed_regional_rmse: 0.3533
+[12/07 14:34:37 default]: Epoch: 019, Training Time: 41.4244 secs Inference Time: 6.0605 secs
+[12/07 14:34:37 default]: Training Losses: loss 1.0412  loss_regional 0.1792
+[12/07 14:34:37 default]: Training finished
+[12/07 14:34:37 default]: Average Training Time: 38.8523 secs/epoch
+[12/07 14:34:37 default]: Average Inference Time: 5.7153 secs/epoch
+[12/07 14:34:37 default]: The best achieved validation loss is inf
+[12/07 14:34:37 default]: Epoch: 019, Checkpoint saved to scratch/bilstm_1/himsnet_epoch_19.pth
+[12/07 14:34:37 default]: Copying the final model to scratch/bilstm_1/model_final.pth
+[12/07 14:34:43 default]: Evaluate model on pred_speed
+[12/07 14:34:43 default]: Evaluate model on test data at 1 time step
+[12/07 14:34:43 default]: MAE: 0.9008, MAPE: 0.2083, RMSE: 1.4973
+[12/07 14:34:43 default]: Evaluate model on test data at 2 time step
+[12/07 14:34:43 default]: MAE: 0.9697, MAPE: 0.2236, RMSE: 1.6223
+[12/07 14:34:43 default]: Evaluate model on test data at 3 time step
+[12/07 14:34:43 default]: MAE: 0.9851, MAPE: 0.2272, RMSE: 1.6520
+[12/07 14:34:43 default]: Evaluate model on test data at 4 time step
+[12/07 14:34:43 default]: MAE: 0.9956, MAPE: 0.2299, RMSE: 1.6712
+[12/07 14:34:43 default]: Evaluate model on test data at 5 time step
+[12/07 14:34:43 default]: MAE: 1.0057, MAPE: 0.2322, RMSE: 1.6900
+[12/07 14:34:43 default]: Evaluate model on test data at 6 time step
+[12/07 14:34:43 default]: MAE: 1.0176, MAPE: 0.2355, RMSE: 1.7102
+[12/07 14:34:43 default]: Evaluate model on test data at 7 time step
+[12/07 14:34:43 default]: MAE: 1.0396, MAPE: 0.2406, RMSE: 1.7462
+[12/07 14:34:43 default]: Evaluate model on test data at 8 time step
+[12/07 14:34:43 default]: MAE: 1.0761, MAPE: 0.2477, RMSE: 1.8030
+[12/07 14:34:43 default]: Evaluate model on test data at 9 time step
+[12/07 14:34:43 default]: MAE: 1.1214, MAPE: 0.2558, RMSE: 1.8748
+[12/07 14:34:43 default]: Evaluate model on test data at 10 time step
+[12/07 14:34:43 default]: MAE: 1.1673, MAPE: 0.2634, RMSE: 1.9470
+[12/07 14:34:44 default]: On average over different time steps
+[12/07 14:34:44 default]: MAE: 1.0270, MAPE: 0.2361, RMSE: 1.7243
+[12/07 14:34:44 default]: Evaluate model on pred_speed_regional
+[12/07 14:34:44 default]: Evaluate model on test data at 1 time step
+[12/07 14:34:44 default]: MAE: 0.1789, MAPE: 0.0551, RMSE: 0.2724
+[12/07 14:34:44 default]: Evaluate model on test data at 2 time step
+[12/07 14:34:44 default]: MAE: 0.1900, MAPE: 0.0596, RMSE: 0.2891
+[12/07 14:34:44 default]: Evaluate model on test data at 3 time step
+[12/07 14:34:44 default]: MAE: 0.1979, MAPE: 0.0635, RMSE: 0.3043
+[12/07 14:34:44 default]: Evaluate model on test data at 4 time step
+[12/07 14:34:44 default]: MAE: 0.2061, MAPE: 0.0675, RMSE: 0.3189
+[12/07 14:34:44 default]: Evaluate model on test data at 5 time step
+[12/07 14:34:44 default]: MAE: 0.2152, MAPE: 0.0714, RMSE: 0.3350
+[12/07 14:34:44 default]: Evaluate model on test data at 6 time step
+[12/07 14:34:44 default]: MAE: 0.2231, MAPE: 0.0751, RMSE: 0.3485
+[12/07 14:34:44 default]: Evaluate model on test data at 7 time step
+[12/07 14:34:44 default]: MAE: 0.2325, MAPE: 0.0797, RMSE: 0.3621
+[12/07 14:34:44 default]: Evaluate model on test data at 8 time step
+[12/07 14:34:44 default]: MAE: 0.2450, MAPE: 0.0849, RMSE: 0.3816
+[12/07 14:34:44 default]: Evaluate model on test data at 9 time step
+[12/07 14:34:44 default]: MAE: 0.2728, MAPE: 0.0952, RMSE: 0.4232
+[12/07 14:34:44 default]: Evaluate model on test data at 10 time step
+[12/07 14:34:44 default]: MAE: 0.3110, MAPE: 0.1100, RMSE: 0.4981
+[12/07 14:34:44 default]: On average over different time steps
+[12/07 14:34:44 default]: MAE: 0.2273, MAPE: 0.0760, RMSE: 0.3591
+[12/07 14:34:44 default]: Results to copy in manuscripts: 
+ METHOD & 1.01 & 23.2\% & 1.69 & 1.17 & 26.3\% & 1.95 & 0.22 & 7.1\% & 0.34 & 0.31 & 11.0\% & 0.50 \\ 
+
+[12/07 14:34:44 default]: Results to copy in excel: 
+ METHOD 1.01 23.2% 1.69 1.17 26.3% 1.95 0.22 7.1% 0.34 0.31 11.0% 0.50 
+
+[12/07 14:34:44 default]: Saved scores to scratch/bilstm_1/evaluation/final_evaluation_scores.json
+[12/07 14:34:44 default]: Saved the plot to scratch/bilstm_1/evaluation/average_mae_example.pdf
+[12/07 14:34:44 default]: Save MAE by demand scale plot to scratch/bilstm_1/evaluation/MAE_by_demand_scale_pred_speed.pdf
+[12/07 14:34:44 default]: Save MAE by demand scale plot to scratch/bilstm_1/evaluation/MAE_by_demand_scale_pred_speed_regional.pdf
+[12/07 14:34:45 default]: Plotting predictions for sections of interest and regional predictions, check the plots in scratch/bilstm_1/evaluation/predictions

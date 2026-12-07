@@ -70,17 +70,18 @@ class HiMSNet(nn.Module):
         if self.use_drone:
             self.drone_embedding = ValueEmbedding(d_model=d_model, assume_clean_input=self.simple_fillna)
             self.temporal_encoding_drone = LearnedPositionalEncoding(d_model=d_model, dropout=dropout)
-            # drone data has higher temporal resolution, so we use two conv layers to down sample
             self.drone_t_patching_1 = nn.Conv1d(in_channels=d_model, out_channels=d_model, kernel_size=3, stride=3)
             self.drone_t_patching_2 = nn.Conv1d(in_channels=d_model, out_channels=d_model, kernel_size=3, stride=3)
-            self.ld_temporal = self._build_rnn(d_model)
-            self.ld_norm = nn.LayerNorm(d_model) if layernorm else nn.Identity()
-            
+            self.drone_temporal = self._build_rnn(d_model)
+            self.drone_rnn_proj = self._build_rnn_proj(d_model)
+            self.drone_norm = nn.LayerNorm(d_model) if layernorm else nn.Identity()
+
         if self.use_ld:
             self.ld_embedding = ValueEmbedding(d_model=d_model, assume_clean_input=self.simple_fillna)
             self.temporal_encoding_ld = LearnedPositionalEncoding(d_model=d_model, dropout=dropout)
-            self.drone_temporal = self._build_rnn(d_model)
-            self.drone_norm = nn.LayerNorm(d_model) if layernorm else nn.Identity()
+            self.ld_temporal = self._build_rnn(d_model)
+            self.ld_rnn_proj = self._build_rnn_proj(d_model)
+            self.ld_norm = nn.LayerNorm(d_model) if layernorm else nn.Identity()
 
         if self.use_global:
             if tf_glb:
@@ -207,7 +208,8 @@ class HiMSNet(nn.Module):
             x_drone = self.spatial_encoding(x_drone)
             x_drone = rearrange(x_drone, "(N T) P C -> (N P) T C", N=N)
             x_drone = self.temporal_encoding_drone(x_drone)
-            x_drone = self._encode_sequence(self.drone_temporal, x_drone)   # (N*P, C)
+            x_drone = self._encode_sequence(self.drone_temporal, x_drone)   # (N*P, C) if bidirectional it is 2C
+            x_drone = self.drone_rnn_proj(x_drone)  # This fixes bidirectionality.
             x_drone = self.drone_norm(x_drone)
             # we take the last step output from the temporal embeddings (LSTM)
             x_drone = rearrange(x_drone, "(N P) C -> N P C", N=N)
@@ -221,6 +223,7 @@ class HiMSNet(nn.Module):
             x_ld = rearrange(x_ld, "(N T) P C -> (N P) T C", N=N)
             x_ld = self.temporal_encoding_ld(x_ld)
             x_ld = self._encode_sequence(self.ld_temporal, x_ld)
+            x_ld = self.ld_rnn_proj(x_ld)
             x_ld = self.ld_norm(x_ld)
             x_ld = rearrange(x_ld, "(N P) C -> N P C", N=N)
             all_mode_features.append(x_ld)
@@ -332,10 +335,7 @@ class HiMSNet(nn.Module):
             return nn.LSTM(d_model, d_model, num_layers=3, batch_first=True)
         if self.rnn_type == "gru":
             return nn.GRU(d_model, d_model, num_layers=3, batch_first=True)
-        # bilstm: hidden_size = d_model // 2 per direction, so the concatenated
-        # output is still d_model and nothing downstream has to change
-        assert d_model % 2 == 0, "d_model must be even for bilstm"
-        return nn.LSTM(d_model, d_model // 2, num_layers=3, batch_first=True, bidirectional=True)
+        return nn.LSTM(d_model, d_model, num_layers=3, batch_first=True, bidirectional=True)
 
     def _encode_sequence(self, rnn: nn.Module, x: torch.Tensor) -> torch.Tensor:
         """x: (B, T, C) -> (B, C) summary vector of the sequence."""
@@ -343,6 +343,12 @@ class HiMSNet(nn.Module):
         if isinstance(h, tuple):   # LSTM returns (h_n, c_n)
             h = h[0]
         if self.bidirectional:
-            # h: (num_layers * 2, B, C/2); last layer's forward = h[-2], backward = h[-1]
-            return torch.cat([h[-2], h[-1]], dim=-1)
+            # h: (num_layers * 2, B, d_model); last layer's forward = h[-2], backward = h[-1]
+            return torch.cat([h[-2], h[-1]], dim=-1) # (B, 2*d_model)
         return h[-1]               # last layer's final hidden state (same as out[:, -1])
+
+    def _build_rnn_proj(self, d_model: int) -> nn.Module:
+        # BiLSTM concatenates forward/backward states -> 2*d_model, project back to d_model
+        if self.bidirectional:
+            return nn.Linear(2 * d_model, d_model)
+        return nn.Identity()
