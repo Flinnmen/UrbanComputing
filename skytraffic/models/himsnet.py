@@ -36,7 +36,7 @@ class HiMSNet(nn.Module):
         dropout=0.1,
         attn_agg=True,
         tf_glb=False,
-        rnn_type="bilstm", # Mention lstm type here you want to use eg. "lstm", "gru", "bilstm"
+        rnn_type="lstm", # Mention lstm type here you want to use eg. "lstm", "gru", "bilstm"
         metadata=None,
     ):
         super().__init__()
