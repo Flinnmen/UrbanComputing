@@ -1,0 +1,28 @@
+{
+  "center": [
+    430249.4302128004,
+    4582077.317287142
+  ],
+  "theta_deg": 44.397368685106116,
+  "scale": 0.9965039157226763,
+  "mirror": false,
+  "tx": -81.28234141859967,
+  "ty": 447.5729931580206,
+  "quality": {
+    "median_dist_to_road_m": 0.0,
+    "p90_dist_to_road_m": 15.195441816970163,
+    "share_within_10m": 0.8505299589011465,
+    "untransformed_median_dist_m": 19.287506186900195,
+    "untransformed_share_within_10m": 0.3232749296993294,
+    "fit_cost": 4.228001233923468,
+    "best_cost_shifted_ge_60m": 9.296415678052362,
+    "best_shift_ge_60m": [
+      100.0,
+      100.0
+    ],
+    "coarse_alt_orientation_ratio": 0.8243890788628968,
+    "tile_zoom": 15,
+    "raster_m_per_px": 3.5815999839684123
+  },
+  "note": "q = scale * R(theta) * M * (p - center) + center + (tx, ty); M = diag(1,-1) if mirror; output EPSG:25831"
+}
