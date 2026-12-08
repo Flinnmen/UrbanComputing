@@ -36,7 +36,7 @@ class HiMSNet(nn.Module):
         dropout=0.1,
         attn_agg=True,
         tf_glb=False,
-        rnn_type="lstm", # Mention lstm type here you want to use eg. "lstm", "gru", "bilstm"
+        rnn_type="gru", # Mention lstm type here you want to use eg. "lstm", "gru", "bilstm"
         pooling="mean",    # read-out over the RNN outputs: "last" (paper default) or "mean"
         metadata=None,
     ):
