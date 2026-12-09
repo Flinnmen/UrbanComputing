@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>HiMSNet LSE ablation - code overview for the demo</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm 16mm 15mm;
+          @bottom-left { content: "Group 21 \00B7 HiMSNet LSE ablation \00B7 code overview"; font: 8pt 'Segoe UI', sans-serif; color: #888; }
+          @bottom-right { content: counter(page) " / " counter(pages); font: 8pt 'Segoe UI', sans-serif; color: #888; } }
+  html { font-family: 'Segoe UI', Calibri, Arial, sans-serif; font-size: 9.6pt; color: #1d1d1f; line-height: 1.42; }
+  body { margin: 0; }
+  h1 { font-size: 19pt; margin: 0 0 2pt; color: #283a8f; line-height: 1.2; }
+  .sub { color: #555; margin-bottom: 10pt; }
+  h2 { font-size: 13pt; color: #283a8f; border-bottom: 1.5px solid #283a8f; padding-bottom: 2pt; margin: 16pt 0 6pt; break-after: avoid; }
+  h3 { font-size: 10.6pt; margin: 10pt 0 3pt; break-after: avoid; color: #1d1d1f; }
+  p { margin: 3pt 0 5pt; }
+  ul, ol { margin: 2pt 0 6pt; padding-left: 16pt; }
+  li { margin: 1.5pt 0; }
+  code { font-family: Consolas, 'Cascadia Mono', monospace; font-size: 8.6pt; background: #f1f2f6; padding: 0 2px; border-radius: 2px; }
+  pre { font-family: Consolas, 'Cascadia Mono', monospace; font-size: 8.1pt; background: #f6f7fa; border: 1px solid #dfe2ea; border-left: 3px solid #283a8f;
+        padding: 5pt 7pt; margin: 4pt 0 7pt; white-space: pre-wrap; line-height: 1.32; break-inside: avoid; }
+  pre .c { color: #6a737d; }
+  pre .k { color: #283a8f; font-weight: 600; }
+  table { border-collapse: collapse; width: 100%; margin: 4pt 0 8pt; font-size: 8.8pt; break-inside: avoid; }
+  th, td { border: 1px solid #d5d8e0; padding: 2.5pt 5pt; text-align: left; vertical-align: top; }
+  th { background: #eef0f6; font-weight: 600; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .tag { display: inline-block; font-size: 7.4pt; font-weight: 700; padding: 0 4px; border-radius: 3px; }
+  .ours { background: #d7f5ec; color: #0b6b52; }
+  .mod  { background: #fde5d8; color: #9a3d0b; }
+  .orig { background: #eceef3; color: #555; }
+  .box { border: 1px solid #d5d8e0; border-radius: 4px; padding: 5pt 8pt; margin: 6pt 0 8pt; break-inside: avoid; }
+  .key { background: #eef4ff; border-color: #b9cdf5; }
+  .warn { background: #fff6e8; border-color: #f2cf96; }
+  .box p:first-child { margin-top: 0; } .box p:last-child, .box ul:last-child { margin-bottom: 0; }
+  .flow { display: flex; flex-wrap: wrap; align-items: stretch; gap: 0; margin: 6pt 0 8pt; break-inside: avoid; }
+  .flow .st { flex: 1 1 0; border: 1px solid #b9c1dd; background: #f4f6fc; border-radius: 4px; padding: 4pt 5pt; font-size: 8pt; line-height: 1.3; }
+  .flow .st b { display: block; color: #283a8f; font-size: 8.4pt; margin-bottom: 1pt; }
+  .flow .ar { flex: 0 0 12pt; display: flex; align-items: center; justify-content: center; color: #283a8f; font-weight: 700; }
+  .lse { background: #e6f7f1 !important; border-color: #00a37a !important; }
+  .small { font-size: 8.4pt; color: #555; }
+  .qa dt { font-weight: 600; margin-top: 5pt; break-after: avoid; }
+  .qa dd { margin: 1pt 0 0 10pt; }
+  .pb { break-before: page; }
+</style>
+</head>
+<body>
+
+<h1>Code overview: temporal encoders and pooling in the HiMSNet LSE module</h1>
+<div class="sub">Group 21 · Coen van den Burg, Finley Heederik · Demo preparation · 8 December 2026<br>
+Repository: <code>UrbanComputing</code> (fork of OpenSkyTraffic). File and line references are to the current working copy.</div>
+
+<div class="box key">
+<p><b>The project in one paragraph.</b> HiMSNet forecasts segment speeds (1570 road segments) and regional speeds (4 regions) for the next 30 minutes (10 steps of 3 min) from 30 minutes of drone data (every 5 s) and loop-detector data (every 3 min). The Local State Evolution (LSE) module turns each segment's time series into one 64-dimensional vector. We replaced the fixed "3-layer LSTM + last hidden state" with a choice of <b>encoder</b> (LSTM, GRU, BiLSTM) and <b>read-out</b> (last step, mean over all steps). The change touches one file, <code>skytraffic/models/himsnet.py</code>. Everything else — data, Global Message Exchange (GME), heads, loss, optimiser, 20 epochs — stays fixed. We trained 3 encoders × 2 poolings × 2 data conditions × 3 runs = 36 runs and analysed them with four scripts of our own.</p>
+</div>
+
+<h2>1. Repository map: what is ours and what is original</h2>
+<table>
+<tr><th style="width:36%">Path</th><th>Role</th><th style="width:11%">Status</th></tr>
+<tr><td><code>scripts/train.py</code></td><td>Entry point: builds data, model, optimiser and hooks from a config, then trains or evaluates.</td><td><span class="tag orig">original</span></td></tr>
+<tr><td><code>config/himsnet/HiMSNet.py</code></td><td>Experiment config for <b>clean / full</b> data (dataset <code>SimBarcaMSMT</code>).</td><td><span class="tag orig">original</span></td></tr>
+<tr><td><code>config/himsnet/HiMSNet_RND.py</code></td><td>Experiment config for <b>partial / noisy</b> data (dataset <code>SimBarcaRandomObservation</code>).</td><td><span class="tag orig">original</span></td></tr>
+<tr><td><code>config/common/{train,optim,schedule,data,evaluation}.py</code></td><td>Shared settings: 20 epochs, Adam, LR schedule, dataset arguments, evaluator.</td><td><span class="tag orig">original</span></td></tr>
+<tr><td><code>skytraffic/data/datasets/simbarca_base.py</code><br><code>simbarca_msmt.py</code>, <code>simbarca_rnd.py</code></td><td>Load the SimBarca sessions, cut samples, build inputs and targets; <code>simbarca_rnd.py</code> adds the sensor masks and noise.</td><td><span class="tag orig">original</span></td></tr>
+<tr><td><code>skytraffic/models/himsnet.py</code></td><td>The model. <b>Our changes:</b> constructor arguments <code>rnn_type</code> and <code>pooling</code> (l.39–51), <code>_build_rnn</code> (l.337), <code>_encode_sequence</code> (l.344), <code>_build_rnn_proj</code> (l.357), and their use in <code>make_prediction</code> (l.215–216, 229–230).</td><td><span class="tag mod">modified</span></td></tr>
+<tr><td><code>skytraffic/models/layers/common.py</code></td><td><code>ValueEmbedding</code> (missing-data tokens), <code>LearnedPositionalEncoding</code>, <code>MLP</code>.</td><td><span class="tag orig">original</span></td></tr>
+<tr><td><code>skytraffic/models/utils/loss.py</code></td><td><code>GeneralizedProbRegLoss</code>: with <code>exponent=1</code> this is a NaN-masked MAE.</td><td><span class="tag orig">original</span></td></tr>
+<tr><td><code>skytraffic/engine/{base,trainer,hooks}.py</code></td><td>Training loop, checkpointing, hooks (timer, LR scheduler, evaluation, gradient clipping, logging).</td><td><span class="tag orig">original</span></td></tr>
+<tr><td><code>skytraffic/evaluation/simbarca_evaluation.py</code><br><code>evaluation/metrics/common.py</code></td><td>Runs the model on the test set and computes MAE / MAPE* / RMSE per horizon step; writes <code>final_evaluation_scores.json</code>.</td><td><span class="tag orig">original</span></td></tr>
+<tr><td><code>scripts/make_plots.py</code>, <code>make_plots_delta.py</code>, <code>make_results_table.py</code>, <code>make_map_overlay.py</code>, <code>demo_lse.py</code></td><td>Our analysis: read <code>scratch/*</code> and produce the figures, tables and map in <code>plots/</code>. <code>demo_lse.py</code> is a 30-line demo of the read-out (section 5.4).</td><td><span class="tag ours">ours</span></td></tr>
+<tr><td><code>scratch/&lt;run&gt;/</code></td><td>One folder per run: <code>experiment.log</code>, <code>model_final.pth</code>, <code>evaluation/</code>, <code>figures/</code>. A <code>config.yaml</code> survives only in <code>baseline_himsnet_1</code> and <code>baseline_himsnet_partial_1</code>; the other runs were copied from other machines without it.</td><td>output</td></tr>
+</table>
+<p class="small">Before the demo, run <code>git diff</code> against the upstream OpenSkyTraffic commit to confirm that <code>himsnet.py</code> is the only modified library file. The checkpoint-loading comment in <code>engine/trainer.py:41–44</code> (<code>weights_only=False</code>) may also be a local fix for PyTorch ≥ 2.6.</p>
+
+<h2>2. From command to results</h2>
+<div class="flow">
+  <div class="st"><b>1 Config</b><code>LazyConfig.load</code> + CLI overrides (<code>train.py:43–45</code>)</div><div class="ar">→</div>
+  <div class="st"><b>2 Data</b>train/test datasets and DataLoaders, batch 8 (<code>train.py:70–75</code>)</div><div class="ar">→</div>
+  <div class="st"><b>3 Model</b><code>HiMSNet(metadata=…)</code>: scalers, 5-hop graph (<code>train.py:77–78</code>)</div><div class="ar">→</div>
+  <div class="st"><b>4 Optimiser</b>Adam + warm-up / step LR (<code>train.py:81–84</code>)</div><div class="ar">→</div>
+  <div class="st"><b>5 Train loop</b>20 epochs; hooks around each step and epoch (<code>base.py:102–144</code>)</div><div class="ar">→</div>
+  <div class="st"><b>6 Evaluate</b>test MAE every epoch; full report at the end (<code>train.py:112,116</code>)</div><div class="ar">→</div>
+  <div class="st"><b>7 Outputs</b><code>scratch/&lt;run&gt;/</code> → our scripts → <code>plots/</code></div>
+</div>
+<ul>
+<li><b>Config system.</b> A config is a Python file of <code>LazyCall</code> objects, which describe a constructor call without running it. <code>instantiate(cfg.model)</code> calls <code>HiMSNet(**args)</code>. The resolved config is saved as <code>&lt;output_dir&gt;/config.yaml</code>. Overrides use <code>key=value</code> on the command line, for example <code>train.output_dir=scratch/gru_1</code>.</li>
+<li><b>Training step</b> (<code>engine/base.py:127–142</code>): <code>loss_dict = model(batch)</code> returns <code>{"loss", "loss_regional"}</code>. Then <code>sum(loss_dict.values()).backward()</code>, the <code>GradientClipper</code> hook (clip norm 3.0), <code>optimizer.step()</code> and <code>zero_grad()</code>.</li>
+<li><b>Hooks</b> (<code>train.py:99–120</code>) run in this order:
+  <ol>
+    <li><code>EpochTimer</code>: training time per epoch.</li>
+    <li><code>StepBasedLRScheduler</code>.</li>
+    <li><code>EvalHook</code> on the test set every epoch. This only produces the "test MAE" learning curves; it is <b>not</b> used to select a model.</li>
+    <li><code>MetricPrinter</code>.</li>
+    <li><code>CheckpointSaver</code>: <code>best_metric=None</code>, so the <b>final</b> model after epoch 20 is saved as <code>model_final.pth</code>.</li>
+    <li>A final <code>EvalHook(verbose, visualize)</code>, which writes <code>evaluation/final_evaluation_scores.json</code> and the evaluator's PDFs.</li>
+    <li><code>PlotTrainingLog</code> (writes <code>figures/log_*.json</code>) and <code>TensorboardWriter</code>.</li>
+  </ol></li>
+</ul>
+
+<h2>3. Data: SimBarca, clean vs. partial / noisy</h2>
+<p>SimBarca is 101 microscopic traffic simulations of central Barcelona (Aimsun). The split in <code>datasets/simbarca/metadata/train_test_split.json</code> puts <b>75 sessions in train and 26 in test</b>. Each session is cut into <b>20 samples</b>. The usable period is 08:00–10:00, and windows slide every 3 min: 30 min of input, then 30 min to predict (<code>simbarca_base.py:271–308</code>). That gives 1500 training samples (188 batches of 8) and 520 test samples.</p>
+
+<table>
+<tr><th>Tensor (per batch)</th><th>Shape</th><th>Meaning</th></tr>
+<tr><td><code>drone_speed</code></td><td><code>(N, 360, 1570, 2)</code></td><td>Drone speed every 5 s for 30 min, plus a time-of-day channel</td></tr>
+<tr><td><code>ld_speed</code></td><td><code>(N, 10, 1570, 2)</code></td><td>Loop-detector speed every 3 min, plus a time-of-day channel</td></tr>
+<tr><td><code>pred_speed</code></td><td><code>(N, 10, 1570)</code></td><td>Target: segment speed (m/s) for the next 10 × 3 min</td></tr>
+<tr><td><code>pred_speed_regional</code></td><td><code>(N, 10, 4)</code></td><td>Target: regional speed = Σ distance ÷ Σ time over each region's segments</td></tr>
+<tr><td><code>ld_mask</code>, <code>drone_mask</code> (partial only)</td><td><code>(N, 1570)</code>, <code>(N, 360, 1570)</code></td><td>Which segments are observed</td></tr>
+</table>
+
+<table>
+<tr><th style="width:18%"></th><th>Clean (<code>SimBarcaMSMT</code>, config <code>HiMSNet.py</code>)</th><th>Partial / noisy (<code>SimBarcaRandomObservation</code>, config <code>HiMSNet_RND.py</code>)</th></tr>
+<tr><td>Loop detectors</td><td>On all 1570 segments</td><td>10% = <b>157 segments</b>, drawn with <code>mask_seed=42</code> from segments with &lt; 10% missing values. Fixed for all runs (<code>simbarca_rnd.py:73–106</code>).</td></tr>
+<tr><td>Drones</td><td>All segments observed</td><td>10% of the 212 grid cells = <b>21 drones</b>, moved to new random cells every 3 min (seed 42 + 777). One flight plan per session (<code>:108–136</code>).</td></tr>
+<tr><td>Noise</td><td>None</td><td>Multiplicative Gaussian: <code>x + ε·x</code>, ε ~ N(0, σ), with <b>σ = 0.05 for drones and 0.15 for loop detectors</b> (<code>config/common/data.py:72–73</code>). Speeds are then clipped to [0, 14] m/s (<code>simbarca_rnd.py:14–17, 185–196</code>).</td></tr>
+<tr><td>Training labels</td><td>Complete</td><td>Only where a drone was overhead (other values are NaN), plus noise with σ = 0.05 (<code>:201–219</code>)</td></tr>
+<tr><td>Test inputs / labels</td><td>Clean / complete</td><td>Inputs masked and noisy; <b>labels clean and complete</b> (<code>:221–228</code>). This tests whether the model can reconstruct the whole network.</td></tr>
+</table>
+<p><b>How missing data enters the model.</b> Missing values stay <code>NaN</code> on purpose, so a mistake produces an error instead of a silent bug. <code>ValueEmbedding</code> (<code>layers/common.py:105–169</code>) embeds a valid value as <code>v·w + b</code> and replaces a missing one with a learned token: <code>unmonitored_token</code> if no sensor covers the segment, or <code>empty_token</code> if a sensor was there but saw no vehicles. A time-of-day embedding is added to both. On partial data, therefore, about 90% of the LSE input steps are the unmonitored token. This matters for pooling (section 5).</p>
+<p><b>Normalisation.</b> The mean and standard deviation of every input and output series are computed on the train split, saved to <code>datasets/simbarca/metadata/&lt;dataset&gt;.pkl</code>, and passed to the model as <code>metadata</code>. Inputs are standardised; outputs are scaled back <i>before</i> the loss is computed, so the loss is in m/s (<code>himsnet.py:156–196, 281</code>).</p>
+
+<h2 class="pb">4. The model: forward pass with shapes</h2>
+<p><code>HiMSNet.forward</code> (<code>himsnet.py:137</code>): <code>preprocess</code> → <code>make_prediction</code> → in training mode <code>compute_loss</code>, otherwise <code>inference</code> (both call <code>post_process</code>, which un-scales the output). N is the batch size and P = 1570.</p>
+<div class="flow">
+  <div class="st"><b>Drone branch</b>ValueEmbedding → <code>(N,360,P,64)</code><br>2 × Conv1d (k=3, stride 3): 360 → 120 → <b>40 steps</b><br>+ spatial and temporal positional encoding</div><div class="ar">→</div>
+  <div class="st lse"><b>LSE (drone)</b>RNN over 40 steps<br><b>read-out</b> → <code>(N·P, 64 or 128)</code><br>projection → 64, LayerNorm</div><div class="ar">→</div>
+  <div class="st"><b>Concatenate</b><code>[drone ; ld]</code><br><code>(N, P, 128)</code></div><div class="ar">→</div>
+  <div class="st"><b>GME</b>LazyLinear 128→64<br>3 × GCNConv on the 5-hop graph, residual<br>Linear 64→64</div><div class="ar">→</div>
+  <div class="st"><b>Fuse</b><code>[drone ; ld ; global]</code><br><code>(N, P, 192)</code></div><div class="ar">→</div>
+  <div class="st"><b>Heads</b>Segment: MLP 192→128→10<br>Regional: attention with 4 learned queries, then MLP → 10</div>
+</div>
+<div class="flow" style="margin-top:-2pt">
+  <div class="st"><b>Loop-detector branch</b>ValueEmbedding → <code>(N,10,P,64)</code><br>+ spatial and temporal positional encoding (no convolution, <b>10 steps</b>)</div><div class="ar">→</div>
+  <div class="st lse"><b>LSE (ld)</b>RNN over 10 steps<br><b>read-out</b> → projection → 64, LayerNorm</div><div class="ar">↗</div>
+  <div class="st" style="flex:3.6; background:#fff; border-style:dashed"><b>Key points</b>Each segment is encoded <i>independently</i> by the LSE: <code>rearrange "(N P) T C"</code> makes every segment a separate sequence in the RNN batch. Information moves between segments only in the GME. The green boxes are the only part we changed. Drone and loop detector each have their own RNN, and both use the same <code>rnn_type</code> and <code>pooling</code>.</div>
+</div>
+<ul>
+<li><b>Graph.</b> <code>adapt_to_metadata</code> (<code>himsnet.py:290–310</code>) raises the adjacency matrix to 5 hops (<code>adjacency_hop=5</code>), so each GCN layer reaches segments up to 5 links away.</li>
+<li><b>Lazy layers.</b> <code>channel_down_sample</code> is a <code>LazyLinear</code>: its input size (64 × number of modalities) is fixed at the first forward pass. This is why our parameter count reads the checkpoint instead of building a model.</li>
+<li><b>Loss</b> (<code>himsnet.py:279–285</code>, <code>utils/loss.py</code>): <code>|pred − label|</code>, with NaN labels masked out and the mask re-weighted by its mean. The total loss is segment MAE + 1.0 × regional MAE.</li>
+</ul>
+
+<h2>5. The LSE change in detail (our contribution)</h2>
+<h3>5.1 The code</h3>
+<pre><span class="c"># himsnet.py:39-51  constructor arguments, validated</span>
+rnn_type=<span class="k">"lstm"</span>,   <span class="c"># "lstm" | "gru" | "bilstm"</span>
+pooling=<span class="k">"last"</span>,    <span class="c"># "last" (paper default) | "mean"</span>
+
+<span class="c"># himsnet.py:337-342  one encoder per modality: 3 layers, hidden size d_model = 64</span>
+<span class="k">def</span> _build_rnn(self, d_model):
+    if self.rnn_type == "lstm": return nn.LSTM(d_model, d_model, num_layers=3, batch_first=True)
+    if self.rnn_type == "gru":  return nn.GRU (d_model, d_model, num_layers=3, batch_first=True)
+    return nn.LSTM(d_model, d_model, num_layers=3, batch_first=True, bidirectional=True)
+
+<span class="c"># himsnet.py:344-355  the read-out: (B, T, C) -> (B, C)   with B = N*P segments</span>
+<span class="k">def</span> _encode_sequence(self, rnn, x):
+    out, h = rnn(x)                        <span class="c"># out: last layer's hidden state at every step (B, T, C or 2C)</span>
+    if self.pooling == "mean":
+        return out.mean(dim=1)             <span class="c"># average over all T steps</span>
+    if isinstance(h, tuple): h = h[0]      <span class="c"># LSTM returns (h_n, c_n); keep h_n</span>
+    if self.bidirectional:
+        return torch.cat([h[-2], h[-1]], dim=-1)   <span class="c"># top layer: forward at t=T, backward at t=1</span>
+    return h[-1]                           <span class="c"># top layer's final state == out[:, -1]</span>
+
+<span class="c"># himsnet.py:357-361  bring BiLSTM's 2*64 back to 64 so the rest of the model is identical</span>
+<span class="k">def</span> _build_rnn_proj(self, d_model):
+    return nn.Linear(2*d_model, d_model) if self.bidirectional else nn.Identity()
+
+<span class="c"># himsnet.py:215-217  use in the drone branch (loop-detector branch: l.229-231)</span>
+x_drone = self._encode_sequence(self.drone_temporal, x_drone)   <span class="c"># (N*P, 64) or (N*P, 128)</span>
+x_drone = self.drone_rnn_proj(x_drone)                          <span class="c"># (N*P, 64)</span>
+x_drone = self.drone_norm(x_drone)                              <span class="c"># LayerNorm</span></pre>
+
+<h3>5.2 What each combination computes</h3>
+<table>
+<tr><th>Encoder</th><th>Last-step read-out <code>z</code></th><th>Mean read-out <code>z</code></th><th>After projection</th></tr>
+<tr><td>LSTM (baseline)</td><td><code>h_T</code> of layer 3 (64)</td><td><code>(1/T) Σ_t h_t</code> (64)</td><td>Identity → 64</td></tr>
+<tr><td>GRU</td><td><code>h_T</code> of layer 3 (64)</td><td><code>(1/T) Σ_t h_t</code> (64)</td><td>Identity → 64</td></tr>
+<tr><td>BiLSTM</td><td><code>[h→_T ; h←_1]</code> (128): both directions have read the whole window</td><td><code>(1/T) Σ_t [h→_t ; h←_t]</code> (128)</td><td>Linear 128→64</td></tr>
+</table>
+<p>T is 40 for the drone branch (after the two convolutions) and 10 for the loop-detector branch.</p>
+<p><b>Why these choices (the "how and why").</b></p>
+<ul>
+<li><b>GRU</b> has 3 gates instead of 4 and no separate cell state. It is a simpler, cheaper recurrent unit that is common in traffic forecasting.</li>
+<li><b>BiLSTM</b> also reads the window backwards, so every step gets context from both directions. The hypothesis was that this helps fill in sparsely observed segments.</li>
+<li><b>Last step</b> keeps only the final state. That state is dominated by the most recent inputs, so a corrupted value at the end of the window, or a final step that is just the "unmonitored" token because no drone was overhead, has a large effect.</li>
+<li><b>Mean pooling</b> gives every step weight 1/T. If corruption is roughly independent across steps, its effect on the summary is diluted.</li>
+<li>For a unidirectional RNN, "last step" is exactly what the original HiMSNet did (<code>x[:, -1, :]</code>), so <code>rnn_type="lstm", pooling="last"</code> reproduces the paper's baseline.</li>
+</ul>
+<div class="box key"><p><b>Possible explanation of the results (an interpretation we have not tested).</b> On partial data, about 90% of the drone steps at a segment are the <code>unmonitored_token</code>. A drone covers a given cell during only some 3-minute blocks, so with last-step read-out the summary depends heavily on whether a drone happened to be overhead at the end of the window. Mean pooling uses every observed block in the window. On clean data every step is informative and the most recent state is the best predictor of the near future; averaging then blurs that recency, which fits mean pooling being slightly worse on clean data.</p></div>
+
+<h3>5.3 Parameter counts (capacity is a possible confounder)</h3>
+<table>
+<tr><th>Encoder</th><th class="num">One RNN (3 layers)</th><th class="num">Projection</th><th class="num">× 2 modalities</th><th class="num">Whole model</th></tr>
+<tr><td>LSTM</td><td class="num">3 × 4(64·64 + 64·64 + 2·64) = 99,840</td><td class="num">0</td><td class="num">199,680</td><td class="num">616,148</td></tr>
+<tr><td>GRU</td><td class="num">3 × 3(…) = 74,880</td><td class="num">0</td><td class="num">149,760</td><td class="num">566,228</td></tr>
+<tr><td>BiLSTM</td><td class="num">66,560 + 2 × 99,328 = 265,216</td><td class="num">8,256</td><td class="num">546,944</td><td class="num">963,412</td></tr>
+</table>
+<p class="small">The BiLSTM's layers 2–3 take a 128-dimensional input (forward and backward concatenated), hence 2 × 4(128·64 + 64·64 + 2·64) = 99,328 per layer. The differences between whole-model counts equal the encoder differences exactly (616,148 − 566,228 = 49,920 = 2 × 24,960), so nothing else in the model changes. Pooling adds no parameters.</p>
+
+<h3>5.4 Live demo: <code>scripts/demo_lse.py</code></h3>
+<p>Builds a HiMSNet for each combination (no data needed) and runs the loop-detector encoder on a random <code>(5 segments, 10 steps, 64)</code> tensor. Run it with <code>venv\Scripts\python.exe scripts\demo_lse.py</code>. Output (verified):</p>
+<pre>lstm   last out=(5, 10, 64)  z=(5, 64)  -> (5, 64)  rnn params=99,840  proj=0      z == out[:, -1]: True
+lstm   mean out=(5, 10, 64)  z=(5, 64)  -> (5, 64)  rnn params=99,840  proj=0      z == out.mean(1): True
+gru    last out=(5, 10, 64)  z=(5, 64)  -> (5, 64)  rnn params=74,880  proj=0      z == out[:, -1]: True
+gru    mean out=(5, 10, 64)  z=(5, 64)  -> (5, 64)  rnn params=74,880  proj=0      z == out.mean(1): True
+bilstm last out=(5, 10, 128) z=(5, 128) -> (5, 64)  rnn params=265,216 proj=8,256  z == [fwd at t=T ; bwd at t=1]: True
+bilstm mean out=(5, 10, 128) z=(5, 128) -> (5, 64)  rnn params=265,216 proj=8,256  z == out.mean(1): True</pre>
+
+<h2 class="pb">6. Training setup (identical for all 36 runs)</h2>
+<table>
+<tr><th>Setting</th><th>Value</th><th>Where</th></tr>
+<tr><td>Epochs, batch size</td><td>20 epochs, batch 8 (188 steps per epoch), training data shuffled</td><td><code>config/common/train.py</code>, <code>config/himsnet/*.py</code></td></tr>
+<tr><td>Optimiser</td><td>Adam, lr = 1e-3, weight decay 1e-4</td><td><code>config/common/optim.py:21</code></td></tr>
+<tr><td>LR schedule</td><td>Linear warm-up from 1% to 100% over the first 2 epochs; ×0.1 at 70% and 85% of training, i.e. at the start of <b>epoch 15 and epoch 18</b> (1-based). Updated per iteration.</td><td><code>config/common/schedule.py</code>, <code>solver/lr_schedule.py</code></td></tr>
+<tr><td>Gradient clipping</td><td>Norm 3.0</td><td><code>train.grad_clip</code>, <code>hooks.GradientClipper</code></td></tr>
+<tr><td>Model</td><td>d_model 64, dropout 0.1, LayerNorm, 5-hop graph, attention-based regional head</td><td><code>config/himsnet/*.py</code>, <code>himsnet.py:23–42</code></td></tr>
+<tr><td>Checkpoint evaluated</td><td>The final model after epoch 20 (no early stopping, no test-set model selection)</td><td><code>train.best_metric=None</code></td></tr>
+</table>
+<p>The LR drop explains the step in all learning curves at epoch 15 (slides 8–9). It is the scheduler, not a property of an encoder.</p>
+
+<h2>7. Evaluation and metrics</h2>
+<ul>
+<li><code>SimBarcaEvaluator.collect_predictions</code> runs <code>model.eval()</code> on the whole test loader with <code>torch.no_grad()</code>. Predictions are already back in m/s.</li>
+<li><code>eval_by_time_step</code> computes MAE, MAPE* and RMSE separately for each of the 10 horizon steps (3, 6, …, 30 min ahead), for both <code>pred_speed</code> and <code>pred_speed_regional</code>. The reported <b>"average" is the mean of the 10 per-step values</b> (<code>simbarca_evaluation.py:142–192</code>).</li>
+<li><code>metrics/common.py</code>: a label of NaN (no vehicle passed the segment) is ignored. <b>MAPE*</b> only uses labels &gt; 1 m/s (<code>mape_threshold=1.0</code>), which avoids division by values near zero.</li>
+<li>Saved to <code>scratch/&lt;run&gt;/evaluation/final_evaluation_scores.json</code> with keys <code>average.pred_speed_mae</code>, <code>…_regional_mae</code> and so on, plus a <code>horizon</code> list per metric. All our scripts read from this file.</li>
+<li><b>Training time</b> comes from the <code>EpochTimer</code> hook (registered first, so it measures only the training pass, not the per-epoch evaluation) and is logged to <code>figures/log_epoch_train_time.json</code> / TensorBoard.</li>
+</ul>
+
+<h2>8. How the 36 runs were made</h2>
+<table>
+<tr><th>Folder</th><th>Encoder</th><th>Pooling</th><th>Data / config</th></tr>
+<tr><td><code>baseline_himsnet_N</code></td><td>LSTM</td><td>last</td><td>clean / <code>HiMSNet.py</code></td></tr>
+<tr><td><code>gru_N</code>, <code>bilstm_N</code></td><td>GRU, BiLSTM</td><td>last</td><td>clean</td></tr>
+<tr><td><code>pool_&lt;enc&gt;_N</code></td><td>same as without <code>pool_</code></td><td>mean</td><td>clean</td></tr>
+<tr><td><code>…_partial_N</code></td><td>same</td><td>same</td><td>partial / noisy / <code>HiMSNet_RND.py</code></td></tr>
+</table>
+<p>N = 1, 2, 3 is a repeat number. Each run was started like this (taken from <code>scratch/gru_1/experiment.log</code>):</p>
+<pre>python scripts/train.py --config-file config/himsnet/HiMSNet.py train.output_dir=scratch/gru_1</pre>
+<div class="box warn"><p><b>Important for the demo.</b> <code>rnn_type</code> and <code>pooling</code> are <i>not</i> in the configs, so they do not appear in any <code>config.yaml</code>. The variants were selected by editing the defaults in <code>himsnet.py:39–40</code> before each batch of runs. Our analysis checks the encoder from the model printout in <code>experiment.log</code> (<code>verify_run</code> in <code>make_plots.py</code>). The pooling can only be inferred from the folder name. The cleaner way, which works without code changes because overrides may add new keys, is:</p>
+<pre>python scripts/train.py --config-file config/himsnet/HiMSNet_RND.py ^
+    model.rnn_type=gru model.pooling=mean train.output_dir=scratch/pool_gru_partial_4</pre>
+<p>This also records the choice in <code>config.yaml</code>. To re-evaluate a trained run, use the experiment config plus the run's encoder and pooling, and point to its checkpoint. Write to a <i>new</i> output folder so the original results are not overwritten:</p>
+<pre>python scripts/train.py --eval-only --config-file config/himsnet/HiMSNet.py model.rnn_type=gru model.pooling=last ^
+    train.checkpoint=scratch/gru_1/model_final.pth train.output_dir=scratch/eval_gru_1</pre></div>
+
+<h2>9. Our analysis scripts</h2>
+<table>
+<tr><th style="width:24%">Script</th><th>What it does</th><th style="width:27%">Outputs in <code>plots/</code></th></tr>
+<tr><td><code>make_plots.py</code></td><td>Finds all runs by folder name, checks the encoder against <code>experiment.log</code>, loads final scores and per-epoch logs, and aggregates mean ± std (ddof = 1) over the 3 runs. Also the shared module that the other scripts import.</td><td><code>fig1</code>–<code>fig4</code>, <code>summary.csv</code></td></tr>
+<tr><td><code>make_plots_delta.py</code></td><td>Difference of each configuration from the LSTM + last-step baseline, matched by run number N; pooling effect per encoder.</td><td><code>fig5</code> (slide 7), <code>fig6</code>, <code>fig7</code>, <code>paired_differences.csv</code></td></tr>
+<tr><td><code>make_results_table.py</code></td><td>All metrics per run and per configuration, training time, and parameter count from <code>model_final.pth</code> (sum of <code>numel</code> over <code>ckpt["model"]["model_params"]</code>, so no model is built).</td><td><code>results_table.*</code> (slide 10), <code>results_per_run.csv</code></td></tr>
+<tr><td><code>make_map_overlay.py</code></td><td>Reloads a run, recomputes the MAE per segment on the test set, and draws it on a CARTO basemap. The SimBarca coordinates are in a frame rotated by about 44°, so a similarity transform to EPSG:25831 was fitted by matching the segments to the basemap's road pattern. Needs <code>CARTO_API_KEY</code>.</td><td><code>fig8_map_overlay_*.png</code> (slide 3), <code>map_fit_check.png</code></td></tr>
+</table>
+
+<h2>10. Randomness and seeds: what "N = 1, 2, 3" means</h2>
+<ul>
+<li><b>Training is not seeded.</b> There is no <code>torch.manual_seed</code>, <code>np.random.seed</code> or deterministic setting anywhere in <code>train.py</code> or <code>skytraffic/</code>. Weight initialisation, shuffle order and dropout differ in every run, and run N of one configuration has nothing in common with run N of another.</li>
+<li><b>The data corruption is fixed.</b> <code>mask_seed=42</code> (+777 for drones) and <code>noise_seed=114514</code> are the same for all runs, and the masks are cached as <code>datasets/simbarca/processed/*.pkl</code> and reused unless <code>reinit_pos=True</code>. All partial runs therefore see identical corrupted data.</li>
+<li><b>Consequences.</b> The ± values measure variation between training runs, not between corruption patterns. "Paired" comparisons by N are effectively comparisons of independent groups with n = 3. Slide 12 already plans seeding.</li>
+<li><b>How to add seeding.</b> At the top of <code>main()</code> in <code>train.py</code>, call <code>torch.manual_seed(s); np.random.seed(s); random.seed(s)</code> with <code>s</code> taken from a new config key, and use the same seeds for every configuration. To vary the corruption as well, change <code>mask_seed</code> / <code>noise_seed</code> and set <code>reinit_pos=True</code>.</li>
+</ul>
+
+<h2 class="pb">11. How we checked that the implementation works</h2>
+<ul>
+<li><b>Baseline equivalence.</b> <code>lstm</code> + <code>last</code> returns <code>h[-1]</code>, which equals <code>out[:, -1]</code>, the original read-out (demo, section 5.4).</li>
+<li><b>Shapes.</b> Every combination returns <code>(N·P, 64)</code> after the projection, so the GME and heads are unchanged. The BiLSTM read-out was checked element by element: forward half = <code>out[:, -1, :64]</code>, backward half = <code>out[:, 0, 64:]</code>.</li>
+<li><b>Correct variant per run.</b> <code>verify_run</code> parses <code>_temporal): LSTM/GRU(…, bidirectional=True)</code> and the dataset class from each <code>experiment.log</code>. The parameter counts from the checkpoints match the analytic counts in 5.3 exactly, and are identical across the 3 runs of a configuration.</li>
+<li><b>Input validation.</b> A wrong <code>rnn_type</code> or <code>pooling</code> raises <code>ValueError</code> (<code>himsnet.py:46–51</code>).</li>
+<li><b>Training behaviour.</b> All 36 runs converge smoothly (slides 8–9). There are no NaN predictions: none of the 36 <code>experiment.log</code> files contains the warning from <code>report_nan</code> ("number of nan in model predictions").</li>
+</ul>
+
+<h2>12. Likely questions: "what happens if you change …?"</h2>
+<dl class="qa">
+<dt>… the pooling to max pooling or attention pooling?</dt>
+<dd>Add a branch in <code>_encode_sequence</code>: <code>out.max(dim=1).values</code>, or a learned query attending over <code>out</code>. Nothing else changes, because the output is still <code>(B, C)</code>. Attention pooling would add parameters.</dd>
+<dt>… the hidden size or the number of RNN layers?</dt>
+<dd><code>d_model</code> sets the width of the whole model, not only the LSE. To change only the encoder, edit <code>_build_rnn</code> (for example <code>num_layers=2</code>). With a different hidden size you need a projection back to <code>d_model</code>, as for the BiLSTM.</dd>
+<dt>… a BiLSTM with the same parameter count as the LSTM?</dt>
+<dd>Use a hidden size of about 32–40 per direction, so the output is 64–80 and the projection is small or unnecessary. This would separate "bidirectional" from "more capacity", which we flag as a confounder.</dd>
+<dt>… only one data source (<code>use_drone=False</code> or <code>use_ld=False</code>)?</dt>
+<dd>That branch is skipped. Fewer features are concatenated (<code>s_feat</code> and the MLP input size follow automatically), and <code>LazyLinear</code> adapts its input size.</dd>
+<dt>… more or less sensor coverage, or more noise?</dt>
+<dd>Change <code>ld_cvg</code>, <code>drone_cvg</code>, <code>ld_noise</code> or <code>drone_noise</code> in <code>config/common/data.py</code>, or override them (<code>dataset.train.ld_cvg=0.5</code>, and the same for test). For a new coverage, set <code>reinit_pos=True</code>, otherwise the cached masks are loaded and a warning is logged. We expect the gap between pooling methods to grow with more corruption, if the hypothesis holds.</dd>
+<dt>… <code>simple_fillna=True</code>?</dt>
+<dd>NaNs are replaced by the series mean, and the learned empty/unmonitored tokens are no longer used. The model can then no longer tell "no sensor" from "average speed".</dd>
+<dt>… <code>adjacency_hop</code> = 1?</dt>
+<dd>The GCN uses only direct neighbours, so messages travel less far in the GME. This is orthogonal to our LSE question.</dd>
+<dt>… more epochs, or selecting the best epoch?</dt>
+<dd>Set <code>train.max_epoch</code>; the LR milestones scale with it. For model selection, set <code>train.best_metric</code>. Doing that on the test set would leak test information, because the repo has no validation split for SimBarca.</dd>
+</dl>
+
+<h2>13. Mismatches between proposal, slides and code — fix or explain before presenting</h2>
+<table>
+<tr><th style="width:30%">Statement</th><th>What the code does</th></tr>
+<tr><td>Slide 2: "Predicts up to <b>ten minutes</b> ahead"</td><td>30 minutes ahead: 10 steps of 3 min (<code>pred_window=30</code>). Fix the slide.</td></tr>
+<tr><td>Proposal: σ = 0.05 for loop detectors, 0.15 for drones</td><td>The opposite: <code>drone_noise=0.05</code>, <code>ld_noise=0.15</code>. Training labels get σ = 0.05.</td></tr>
+<tr><td>Proposal: "for each seed, the drone placement and the noise are generated once"; clean data with 1 seed</td><td>There is no per-run seed. Placement and noise are identical for every run (section 10), and clean data also has 3 runs per configuration.</td></tr>
+<tr><td>Slide 5: "BiLSTM width = 128 (2 × LSTM)"</td><td>64 hidden units per direction, so 128 at the output, then projected to 64. Parameters: 963k vs 616k for the whole model.</td></tr>
+<tr><td>Proposal: about 300 s per epoch on an RTX 4060</td><td>Measured 28–40 s per epoch for most runs. Five runs took 283–472 s per epoch, which reflects the machine or its load, not the model.</td></tr>
+<tr><td>Encoder / pooling "configured" per run</td><td>Set by editing the defaults in <code>himsnet.py</code>, not recorded in <code>config.yaml</code> (section 8).</td></tr>
+</table>
+
+<h2>14. Command cheat sheet (PowerShell, from the repository root)</h2>
+<pre><span class="c"># train one configuration (clean data; use HiMSNet_RND.py for partial/noisy)</span>
+venv\Scripts\python.exe scripts\train.py --config-file config\himsnet\HiMSNet.py `
+    model.rnn_type=bilstm model.pooling=mean train.output_dir=scratch\pool_bilstm_4
+
+<span class="c"># evaluate an existing run again, into a new folder</span>
+venv\Scripts\python.exe scripts\train.py --eval-only --config-file config\himsnet\HiMSNet.py `
+    model.rnn_type=gru model.pooling=last train.checkpoint=scratch\gru_1\model_final.pth train.output_dir=scratch\eval_gru_1
+
+<span class="c"># LSE read-out demo, then all analysis outputs into plots\</span>
+venv\Scripts\python.exe scripts\demo_lse.py
+venv\Scripts\python.exe scripts\make_plots.py
+venv\Scripts\python.exe scripts\make_plots_delta.py
+venv\Scripts\python.exe scripts\make_results_table.py
+venv\Scripts\python.exe scripts\make_map_overlay.py      <span class="c"># needs $env:CARTO_API_KEY</span></pre>
+
+</body>
+</html>
